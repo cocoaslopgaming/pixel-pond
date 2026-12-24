@@ -781,17 +781,17 @@ function solidAt(px,py){const t=tileAt(px,py);return t===T_TREE||t===T_CHERRY||t
 // tile caches
 function makeTile(fn){const c=document.createElement('canvas');c.width=TILE;c.height=TILE;const g=c.getContext('2d');g.imageSmoothingEnabled=false;fn(g);return c;}
 function speckle(g,color,n,seed){const R=rng(seed);g.fillStyle=color;for(let i=0;i<n;i++){g.fillRect(Math.floor(R()*16),Math.floor(R()*16),1,1);}}
-const tileGrassA=makeTile(g=>{g.fillStyle='#49a23e';g.fillRect(0,0,16,16);speckle(g,'#3c8a33',10,1);speckle(g,'#57b349',8,2);});
-const tileGrassB=makeTile(g=>{g.fillStyle='#45993a';g.fillRect(0,0,16,16);speckle(g,'#3a8531',10,3);speckle(g,'#52ad46',8,4);});
-const tileSand=makeTile(g=>{g.fillStyle='#e6cf7f';g.fillRect(0,0,16,16);speckle(g,'#d4ba66',12,5);speckle(g,'#f2e09a',8,6);});
+const tileGrassA=makeTile(g=>{g.fillStyle='#4e9a4a';g.fillRect(0,0,16,16);speckle(g,'#418741',10,1);speckle(g,'#5da257',8,2);});
+const tileGrassB=makeTile(g=>{g.fillStyle='#4a944b';g.fillRect(0,0,16,16);speckle(g,'#3f8340',10,3);speckle(g,'#57a055',8,4);});
+const tileSand=makeTile(g=>{g.fillStyle='#e7d8a6';g.fillRect(0,0,16,16);speckle(g,'#d6c489',12,5);speckle(g,'#f0e2b4',8,6);});
 const tileWater=[
-  makeTile(g=>{g.fillStyle='#45b8c8';g.fillRect(0,0,16,16);speckle(g,'#3aa8ba',8,7);}),   // pond
-  makeTile(g=>{g.fillStyle='#3f96d8';g.fillRect(0,0,16,16);speckle(g,'#3586c6',8,8);}),   // river
-  makeTile(g=>{g.fillStyle='#3a72d0';g.fillRect(0,0,16,16);speckle(g,'#3263bd',8,9);}),   // lake
-  makeTile(g=>{g.fillStyle='#1e63b8';g.fillRect(0,0,16,16);speckle(g,'#1a58a6',8,10);}),  // ocean
-  makeTile(g=>{g.fillStyle='#7fc4e8';g.fillRect(0,0,16,16);speckle(g,'#6db6de',8,15);})   // snow spring
+  makeTile(g=>{g.fillStyle='#62b0bc';g.fillRect(0,0,16,16);speckle(g,'#57a2ae',8,7);}),   // pond
+  makeTile(g=>{g.fillStyle='#5297c2';g.fillRect(0,0,16,16);speckle(g,'#4789b2',8,8);}),   // river
+  makeTile(g=>{g.fillStyle='#4d7fb5';g.fillRect(0,0,16,16);speckle(g,'#4371a3',8,9);}),   // lake
+  makeTile(g=>{g.fillStyle='#2e6a99';g.fillRect(0,0,16,16);speckle(g,'#285f8b',8,10);}),  // ocean
+  makeTile(g=>{g.fillStyle='#8ccadd';g.fillRect(0,0,16,16);speckle(g,'#7fbcd2',8,15);})   // snow spring
 ];
-const FLOWER_COLORS=['#ff5a5a','#ffd23e','#ff8bd2','#c07bff'];
+const FLOWER_COLORS=['#e86a62','#ecc455','#e394c4','#b18ae0'];
 const tileFlower=FLOWER_COLORS.map((c,idx)=>makeTile(g=>{
   g.drawImage(idx%2?tileGrassB:tileGrassA,0,0);
   g.fillStyle='#2e7d32';g.fillRect(7,9,2,4);
@@ -840,7 +840,7 @@ function makeTree(c1,c2,c3){
   g.fillStyle='#e0483a';g.fillRect(5,8,1,1);g.fillRect(10,5,1,1);g.fillRect(7,11,1,1);
   return c;
 }
-const treeGreens=[makeTree('#1e6b30','#2e8b40','#46b054'),makeTree('#1a5f2e','#27803a','#3da24c')];
+const treeGreens=[makeTree('#276b3d','#35824c','#4d9c62'),makeTree('#22623a','#2f7a45','#47905a')];
 const treeAutumn=makeTree('#c96a2e','#e0863a','#f2b544');
 const treeAutumn2=makeTree('#b8552e','#d97a35','#eda63f');
 const tileSnow=makeTile(g=>{g.fillStyle='#eef4f8';g.fillRect(0,0,16,16);speckle(g,'#dce8f0',10,11);speckle(g,'#ffffff',8,12);});
@@ -858,7 +858,7 @@ function makePine(){
   return c;
 }
 const treePine=makePine();
-const treeCherry=makeTree('#b04a8f','#d868a8','#f29ac8');
+const treeCherry=makeTree('#a34f86','#c76b9e','#e093ba');
 
 // ---------- bosses / cosmetics / achievements / rivals ----------
 const BOSS_FISH=[
@@ -1648,6 +1648,13 @@ function drawWorld(now){
     ctx.fillStyle='rgba(20,40,20,0.07)';
     ctx.beginPath();ctx.ellipse(cxw-camX,cyw-camY,140,60,0,0,Math.PI*2);ctx.fill();
   }
+  // quiet drifting motes (dust in daylight, pollen in dusk)
+  ctx.fillStyle='rgba(255,244,214,0.30)';
+  for(let i=0;i<14;i++){
+    const mx=(i*137+Math.floor(now*0.006*(0.4+(i%3)*0.2)))%VW;
+    const my=((i*61+Math.sin(now*0.001+i)*20+Math.floor(now*0.004))%VH+VH)%VH;
+    ctx.fillRect(mx,my,1,1);
+  }
   // water sparkle
   const ph=Math.floor(now/400)%3;
   ctx.fillStyle='rgba(220,240,255,0.55)';
@@ -1665,6 +1672,16 @@ function drawWorld(now){
     const h=((tx*83492791)^(ty*2971215073))>>>0;
     const off=Math.floor(now/300)+(h%3);
     if((tx+off)%7===0)ctx.fillRect(tx*TILE-camX+2,ty*TILE-camY+4+((h>>3)%8),4,1);
+  }
+  // dithered soft shores: sandy checker pixels bleed into water edges
+  for(let ty=y0;ty<=y1;ty++)for(let tx=x0;tx<=x1;tx++){
+    if(world[ty*TW+tx]!==T_WATER)continue;
+    const sx=tx*TILE-camX,sy=ty*TILE-camY;
+    ctx.fillStyle='rgba(231,216,166,0.40)';
+    if(tileAt(tx*TILE,(ty-1)*TILE+8)===T_SAND)for(let i=0;i<8;i+=2)ctx.fillRect(sx+i,sy,1,1);
+    if(tileAt(tx*TILE,(ty+1)*TILE+8)===T_SAND)for(let i=1;i<8;i+=2)ctx.fillRect(sx+i,sy+15,1,1);
+    if(tileAt((tx-1)*TILE+8,ty*TILE)===T_SAND)for(let i=0;i<8;i+=2)ctx.fillRect(sx,sy+i,1,1);
+    if(tileAt((tx+1)*TILE+8,ty*TILE)===T_SAND)for(let i=1;i<8;i+=2)ctx.fillRect(sx+15,sy+i,1,1);
   }
   // shoreline foam + ocean wave dashes
   const fp=Math.floor(now/500)%2;
@@ -1856,7 +1873,7 @@ function drawWorld(now){
   }
   // day/night tint (smoothly lerped, 16-bit style gradual sky)
   const ph2=phaseOf(S.t);
-  const TINTS=[[0,0,0,0],[0,0,0,0],[18,20,64,0.42],[255,190,130,0.10],[255,130,50,0.16]];
+  const TINTS=[[0,0,0,0],[0,0,0,0],[24,26,60,0.40],[255,205,160,0.12],[244,150,110,0.17]];
   const tg=TINTS[ph2];
   for(let i=0;i<4;i++)smoothT[i]+=(tg[i]-smoothT[i])*0.05;
   if(smoothT[3]>0.004){
@@ -1870,6 +1887,11 @@ function drawWorld(now){
     lg.addColorStop(0,'rgba(255,214,120,0.20)');lg.addColorStop(1,'rgba(255,214,120,0)');
     ctx.fillStyle=lg;ctx.fillRect(gx-70,gy-70,140,140);
   }
+  // gentle storybook grade: warm center light + soft corner vignette
+  const vg=ctx.createRadialGradient(VW/2,VH/2,VH*0.42,VW/2,VH/2,VH*0.98);
+  vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,'rgba(16,12,24,0.22)');
+  ctx.fillStyle=vg;ctx.fillRect(0,0,VW,VH);
+  ctx.fillStyle='rgba(255,236,200,0.045)';ctx.fillRect(0,0,VW,VH);
   // season tint
   const sea=seasonOf(dayNum());
   ctx.fillStyle=['rgba(140,230,150,0.06)','rgba(255,220,120,0.05)','rgba(255,140,60,0.08)','rgba(200,220,255,0.12)'][sea];
