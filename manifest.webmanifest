@@ -1,0 +1,16 @@
+{
+  "name": "Pixel Pond",
+  "short_name": "Pixel Pond",
+  "description": "An 8-bit fishing game: 165 species, bosses, boats, building and a very complimentary Michael Douglas.",
+  "start_url": "./fishgame.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#0b0d1a",
+  "theme_color": "#0b0d1a",
+  "icons": [
+    { "src": "./icon.png", "sizes": "180x180", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-360.png", "sizes": "360x360", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-540.png", "sizes": "540x540", "type": "image/png", "purpose": "any" }
+  ]
+}
