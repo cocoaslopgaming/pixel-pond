@@ -30,9 +30,15 @@ window.onerror=function(m,s,l){window.__errs.push(m+" @line "+l);};
 
 // ---------- canvas ----------
 const canvas=document.getElementById('game');
-const ctx=canvas.getContext('2d');
 const VW=480,VH=270;
-canvas.width=VW*2;canvas.height=VH*2; // 2x supersample buffer: anti-aliased edges, finer detail
+const WZ=0.75; // world zoom-out: render a wider view offscreen, downscale smooth = finer AA pixels
+const OSW=VW/WZ,OSH=VH/WZ;
+const OS=document.createElement('canvas');
+const mainCtx=canvas.getContext('2d');
+let ctx=mainCtx;
+canvas.width=VW*3;canvas.height=VH*3; // 3x supersample buffer
+OS.width=Math.round(OSW*3);OS.height=Math.round(OSH*3);
+OS.getContext('2d').imageSmoothingEnabled=false;
 ctx.imageSmoothingEnabled=false;
 function fitCanvas(){
   let s=Math.min(innerWidth/VW,innerHeight/VH);
@@ -513,12 +519,12 @@ function drawFishIcon(cx,cy,sc,f,silhouette){
   if(!c){
     const sh=SHAPES[f.shape]||SHAPES.round;
     c=document.createElement('canvas');
-    c.width=Math.ceil(sh.w*sc+40);c.height=Math.ceil(sh.h*sc+24);
-    const g=c.getContext('2d');g.imageSmoothingEnabled=false;
-    drawFishTo(g,c.width/2,c.height/2,sc,f,silhouette);
+    c.width=Math.ceil((sh.w*sc+40)*3);c.height=Math.ceil((sh.h*sc+24)*3);
+    const g=c.getContext('2d');g.imageSmoothingEnabled=false;g.scale(3,3);
+    drawFishTo(g,(sh.w*sc+40)/2,(sh.h*sc+24)/2,sc,f,silhouette);
     fishIconCache.set(key,c);
   }
-  ctx.drawImage(c,Math.round(cx-c.width/2),Math.round(cy-c.height/2));
+  ctx.drawImage(c,Math.round(cx-c.width/6),Math.round(cy-c.height/6),c.width/3,c.height/3);
 }
 
 // ---------- rods ----------
@@ -650,6 +656,25 @@ function biomeAt(px,py){
   // snow ground
   for(let y=0;y<SNOW_Y;y++)for(let x=0;x<TW;x++){
     if(world[y*TW+x]===T_GRASS)world[y*TW+x]=T_SNOW;
+  }
+  // smooth water bodies: majority filter removes single-tile speckle and holes
+  {
+    const snap=world.slice();
+    for(let y=1;y<TH-1;y++)for(let x=1;x<TW-1;x++){
+      const i=y*TW+x;let w=0;
+      for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){if((dx||dy)&&snap[i+dy*TW+dx]===T_WATER)w++;}
+      const t=snap[i];
+      if(t===T_WATER&&w<=2){world[i]=(y<SNOW_Y?T_SNOW:T_GRASS);}
+      else if((t===T_GRASS||t===T_SNOW||t===T_SAND||t===T_FLOWER)&&w>=6){
+        world[i]=T_WATER;
+        let b=2;
+        outer:for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+          const nb=snap[i+dy*TW+dx];
+          if(nb===T_WATER){b=waterBody[i+dy*TW+dx];break outer;}
+        }
+        waterBody[i]=b;
+      }
+    }
   }
   // sand shores
   for(let y=0;y<TH;y++)for(let x=0;x<TW;x++){
@@ -1483,7 +1508,7 @@ function pxLine(x0,y0,x1,y1,color){
 }
 
 // ---------- weather / ambient ----------
-const rainDrops=[];for(let i=0;i<90;i++)rainDrops.push({x:Math.random()*VW,y:Math.random()*VH,s:120+Math.random()*80});
+const rainDrops=[];for(let i=0;i<90;i++)rainDrops.push({x:Math.random()*OSW,y:Math.random()*OSH,s:120+Math.random()*80});
 const smoothT=[0,0,0,0];
 const fireflies=[];for(let i=0;i<14;i++)fireflies.push({x:Math.random()*WORLD_W,y:Math.random()*WORLD_H,p:Math.random()*7});
 const butterflies=[];
@@ -1502,7 +1527,7 @@ const butterflies=[];
     if(open)butterflies.push({hx:tx*TILE+8,hy:ty*TILE+8,p:R()*7,c:['#ff8bd2','#ffd23e','#7fb2ff','#f29ac8'][butterflies.length%4]});
   }
 })();
-const snowFlakes=[];for(let i=0;i<60;i++)snowFlakes.push({x:Math.random()*VW,y:Math.random()*VH,s:18+Math.random()*30,p:Math.random()*7});
+const snowFlakes=[];for(let i=0;i<60;i++)snowFlakes.push({x:Math.random()*OSW,y:Math.random()*OSH,s:18+Math.random()*30,p:Math.random()*7});
 // swimming fish shadows you can target with casts
 const shadows=[];
 function spawnShadow(){
@@ -1537,7 +1562,7 @@ function updateWeather(dt){
     else{S.wea=0;S.weaTimer=40+Math.random()*60;toast('THE RAIN LET UP.');}
   }
   if(S.wea===1){
-    for(const d of rainDrops){d.y+=d.s*dt;d.x+=30*dt;if(d.y>VH){d.y=-4;d.x=Math.random()*VW;}}
+    for(const d of rainDrops){d.y+=d.s*dt;d.x+=30*dt;if(d.y>OSH){d.y=-4;d.x=Math.random()*OSW;}}
   }
   // snowfield blizzards
   if(biomeAt(P.x,P.y)==='snow'){
@@ -1560,22 +1585,22 @@ function updateWeather(dt){
 }
 function drawWeather(camX,camY,now){
   if(S.wea===1){
-    ctx.fillStyle='rgba(40,60,90,0.15)';ctx.fillRect(0,0,VW,VH);
+    ctx.fillStyle='rgba(40,60,90,0.15)';ctx.fillRect(0,0,OSW,OSH);
     ctx.strokeStyle='rgba(170,205,255,0.55)';ctx.lineWidth=1;
     ctx.beginPath();
     for(const d of rainDrops){ctx.moveTo(d.x,d.y);ctx.lineTo(d.x-1.5,d.y+5);}
     ctx.stroke();
   }
   if(S.fog&&phaseOf(S.t)===3){
-    ctx.fillStyle='rgba(225,232,245,0.22)';ctx.fillRect(0,0,VW,VH);
+    ctx.fillStyle='rgba(225,232,245,0.22)';ctx.fillRect(0,0,OSW,OSH);
     ctx.fillStyle='rgba(238,242,250,0.14)';
     for(let i=0;i<3;i++){
       const yy=30+i*85+Math.sin(now/3000+i*2)*12;
-      ctx.fillRect(0,yy,VW,26);
+      ctx.fillRect(0,yy,OSW,26);
     }
   }
   if(S.bliz){
-    ctx.fillStyle='rgba(205,214,228,0.40)';ctx.fillRect(0,0,VW,VH);
+    ctx.fillStyle='rgba(205,214,228,0.40)';ctx.fillRect(0,0,OSW,OSH);
   }
 }
 function drawFireflies(now,camX,camY){
@@ -1584,7 +1609,7 @@ function drawFireflies(now,camX,camY){
     f.x+=Math.sin(now/900+f.p)*0.3;f.y+=Math.cos(now/1100+f.p*2)*0.2;
     const a=0.4+0.6*Math.abs(Math.sin(now/500+f.p*3));
     const sx=f.x-camX,sy=f.y-camY;
-    if(sx<0||sy<0||sx>=VW||sy>=VH)continue;
+    if(sx<0||sy<0||sx>=OSW||sy>=OSH)continue;
     ctx.fillStyle='rgba(216,255,122,'+a.toFixed(2)+')';
     ctx.fillRect(Math.round(sx),Math.round(sy),1,1);
   }
@@ -1594,11 +1619,11 @@ function drawFireflies(now,camX,camY){
 function drawWorld(now){
   const shx=shake>0?(Math.random()*2-1)*shake:0;
   const shy=shake>0?(Math.random()*2-1)*shake:0;
-  const camX=clamp(Math.round(P.x-VW/2+shx),0,WORLD_W-VW);
-  const camY=clamp(Math.round(P.y-VH/2+shy),0,WORLD_H-VH);
+  const camX=clamp(Math.round(P.x-OSW/2+shx),0,WORLD_W-OSW);
+  const camY=clamp(Math.round(P.y-OSH/2+shy),0,WORLD_H-OSH);
   camG[0]=camX;camG[1]=camY;
   const x0=Math.floor(camX/TILE),y0=Math.floor(camY/TILE);
-  const x1=Math.min(TW-1,Math.ceil((camX+VW)/TILE)),y1=Math.min(TH-1,Math.ceil((camY+VH)/TILE));
+  const x1=Math.min(TW-1,Math.ceil((camX+OSW)/TILE)),y1=Math.min(TH-1,Math.ceil((camY+OSH)/TILE));
   // ground
   for(let ty=y0;ty<=y1;ty++)for(let tx=x0;tx<=x1;tx++){
     const t=world[ty*TW+tx];
@@ -1850,8 +1875,8 @@ function drawWorld(now){
       ctx.fillStyle='rgba(96,106,128,0.40)';
       for(let rep=0;rep<reps;rep++)for(const f of snowFlakes){
         const off=rep*37;
-        const sy=(f.y+off+now*f.s*3/1000)%VH;
-        const sx=(f.x+off*3+now*0.15+Math.sin(now/500+f.p)*10)%VW;
+        const sy=(f.y+off+now*f.s*3/1000)%OSH;
+        const sx=(f.x+off*3+now*0.15+Math.sin(now/500+f.p)*10)%OSW;
         const big=f.s>25;
         ctx.fillRect(Math.round(sx)+1,Math.round(sy)+1,big?2:1,big?2:1);
       }
@@ -1859,16 +1884,16 @@ function drawWorld(now){
     ctx.fillStyle=bl?'rgba(255,255,255,0.95)':'rgba(255,255,255,0.85)';
     for(let rep=0;rep<reps;rep++)for(const f of snowFlakes){
       const off=rep*37;
-      const sy=(f.y+off+now*f.s*(bl?3:1)/1000)%VH;
-      const sx=bl?(f.x+off*3+now*0.15+Math.sin(now/500+f.p)*10)%VW:(f.x+Math.sin(now/800+f.p)*8);
+      const sy=(f.y+off+now*f.s*(bl?3:1)/1000)%OSH;
+      const sx=bl?(f.x+off*3+now*0.15+Math.sin(now/500+f.p)*10)%OSW:(f.x+Math.sin(now/800+f.p)*8);
       const big=bl?f.s>25:f.s>36;
       ctx.fillRect(Math.round(sx),Math.round(sy),big?2:1,big?2:1);
     }
     if(bl){ // gust streaks: dark under bright so they read on snow AND trees
       ctx.fillStyle='rgba(150,160,180,0.35)';
-      for(let i=0;i<14;i++){const gy=(i*37+Math.floor(now/90))%VH;const gx=(i*61+Math.floor(now/40))%VW;ctx.fillRect(gx+1,gy+1,7,1);}
+      for(let i=0;i<14;i++){const gy=(i*37+Math.floor(now/90))%OSH;const gx=(i*61+Math.floor(now/40))%OSW;ctx.fillRect(gx+1,gy+1,7,1);}
       ctx.fillStyle='rgba(255,255,255,0.55)';
-      for(let i=0;i<14;i++){const gy=(i*37+Math.floor(now/90))%VH;const gx=(i*61+Math.floor(now/40))%VW;ctx.fillRect(gx,gy,7,1);}
+      for(let i=0;i<14;i++){const gy=(i*37+Math.floor(now/90))%OSH;const gx=(i*61+Math.floor(now/40))%OSW;ctx.fillRect(gx,gy,7,1);}
     }
   }
   // day/night tint (smoothly lerped, 16-bit style gradual sky)
@@ -1878,7 +1903,7 @@ function drawWorld(now){
   for(let i=0;i<4;i++)smoothT[i]+=(tg[i]-smoothT[i])*0.05;
   if(smoothT[3]>0.004){
     ctx.fillStyle='rgba('+(smoothT[0]|0)+','+(smoothT[1]|0)+','+(smoothT[2]|0)+','+smoothT[3].toFixed(3)+')';
-    ctx.fillRect(0,0,VW,VH);
+    ctx.fillRect(0,0,OSW,OSH);
   }
   // lantern glow around the player after dark
   if(smoothT[3]>0.2){
@@ -1888,14 +1913,14 @@ function drawWorld(now){
     ctx.fillStyle=lg;ctx.fillRect(gx-70,gy-70,140,140);
   }
   // gentle storybook grade: warm center light + soft corner vignette
-  const vg=ctx.createRadialGradient(VW/2,VH/2,VH*0.42,VW/2,VH/2,VH*0.98);
+  const vg=ctx.createRadialGradient(OSW/2,OSH/2,OSH*0.42,OSW/2,OSH/2,OSH*0.98);
   vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,'rgba(16,12,24,0.22)');
-  ctx.fillStyle=vg;ctx.fillRect(0,0,VW,VH);
-  ctx.fillStyle='rgba(255,236,200,0.045)';ctx.fillRect(0,0,VW,VH);
+  ctx.fillStyle=vg;ctx.fillRect(0,0,OSW,OSH);
+  ctx.fillStyle='rgba(255,236,200,0.045)';ctx.fillRect(0,0,OSW,OSH);
   // season tint
   const sea=seasonOf(dayNum());
   ctx.fillStyle=['rgba(140,230,150,0.06)','rgba(255,220,120,0.05)','rgba(255,140,60,0.08)','rgba(200,220,255,0.12)'][sea];
-  ctx.fillRect(0,0,VW,VH);
+  ctx.fillRect(0,0,OSW,OSH);
   drawWeather(camX,camY,now);
   return {camX,camY};
 }
@@ -3614,7 +3639,7 @@ function clickAt(p){
     if(p.x>=h.x&&p.x<=h.x+h.w&&p.y>=h.y&&p.y<=h.y+h.h){h.cb();return;}
   }
   if(buildSel!=null&&ui===null&&screen==='play'){
-    const tx=Math.floor((p.x+camG[0])/TILE),ty=Math.floor((p.y+camG[1])/TILE);
+    const tx=Math.floor((p.x/WZ+camG[0])/TILE),ty=Math.floor((p.y/WZ+camG[1])/TILE);
     placeBuild(tx,ty);
     return;
   }
@@ -3848,11 +3873,17 @@ function update(dt,now){
   tickMusic();
 }
 function draw(now){
-  ctx.setTransform(2,0,0,2,0,0);
+  ctx.setTransform(3,0,0,3,0,0);
   uiHits=[];
   if(screen==='title'){drawTitle(now);return;}
-  if(inside)drawRoom(now);
-  else drawWorld(now);
+  if(inside){ctx=mainCtx;ctx.setTransform(3,0,0,3,0,0);drawRoom(now);}
+  else{ctx=OS.getContext('2d');ctx.setTransform(3,0,0,3,0,0);drawWorld(now);}
+  ctx=mainCtx;ctx.setTransform(3,0,0,3,0,0);
+  if(!inside){
+    ctx.imageSmoothingEnabled=true;
+    ctx.drawImage(OS,0,0,OS.width,OS.height,0,0,VW,VH);
+    ctx.imageSmoothingEnabled=false;
+  }
   if(ui==='photo'){drawPhotoFx(now);return;}
   drawReelUI(now);
   drawHUD(now);
