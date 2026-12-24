@@ -3241,7 +3241,17 @@ function drawPhotoFx(now){
   ctx.fillRect(8,VH-10,10,2);ctx.fillRect(8,VH-18,2,10);
   ctx.fillRect(VW-18,VH-10,10,2);ctx.fillRect(VW-10,VH-18,2,10);
   drawTextC(['FILTER: NONE','FILTER: SEPIA','FILTER: BLUE HOUR','FILTER: NOIR'][F],VW/2,12,'#ffd23e',1);
-  drawTextC('ARROWS: FILTER - K: SAVE PHOTO - P/ESC: EXIT',VW/2,VH-14,'#f2f3f7',1);
+  drawTextC('TAP: FILTER / SAVE / EXIT',VW/2,VH-38,'#f2f3f7',1);
+  // touch/click controls: exit, cycle filter, save
+  const pbtn=(x,y,w,label,cb)=>{
+    ctx.fillStyle='rgba(10,12,26,0.75)';ctx.fillRect(x,y,w,16);
+    ctx.strokeStyle='rgba(255,210,62,0.6)';ctx.strokeRect(x+0.5,y+0.5,w-1,15);
+    drawTextC(label,x+w/2,y+5,'#ffd23e',1);
+    uiHits.push({x:x,y:y,w:w,h:16,cb:cb});
+  };
+  pbtn(VW-66,8,58,'EXIT',()=>{ui=null;sfx('ui');});
+  pbtn(10,VH-30,74,'FILTER',()=>{photoFilter=(photoFilter+1)%4;sfx('ui');});
+  pbtn(VW-84,VH-30,74,'SAVE',()=>{savePhoto();});
 }
 function savePhoto(){
   try{
