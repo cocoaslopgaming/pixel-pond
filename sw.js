@@ -1,5 +1,5 @@
 // Pixel Pond service worker: cache-first so the pond survives offline (https origins only)
-const CACHE='pixel-pond-v21';
+const CACHE='pixel-pond-v22';
 const ASSETS=['./','./fishgame.html','./manifest.webmanifest','./icon.png','./icon-360.png','./icon-540.png'];
 self.addEventListener('install',e=>{
   e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting()));
