@@ -47,7 +47,7 @@ function fitCanvas(){
 }
 addEventListener('resize',fitCanvas);fitCanvas();
 // PWA: service worker for offline play (secure contexts only; silently skipped on LAN http)
-const PP_BUILD='v10';
+const PP_BUILD='v11';
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')){
   addEventListener('load',()=>{
     navigator.serviceWorker.register('sw.js?v='+PP_BUILD).catch(()=>{});
@@ -3989,6 +3989,14 @@ canvas.addEventListener('touchend',e=>{
   }
 },{passive:false});
 canvas.addEventListener('touchcancel',()=>{stickId=null;stickVec={x:0,y:0};setStick(0,0);actionId=null;mouse.down=false;pitchId=null;},{passive:false});
+// mouse look: vertical mouse movement pitches the first-person camera
+let lastMouseY=null;
+canvas.addEventListener('mousemove',e=>{
+  if(lastMouseY===null){lastMouseY=e.clientY;return;}
+  const dy=e.clientY-lastMouseY;lastMouseY=e.clientY;
+  if(!fpMode||inside||ui!==null||screen!=='play')return;
+  fpPitch=clamp(fpPitch-dy*0.35,-95,125);
+});
 function drawTouchUI(now){
   if(stickId!==null){
     ctx.fillStyle='rgba(255,255,255,0.10)';ctx.beginPath();ctx.arc(stickBase.x,stickBase.y,34,0,Math.PI*2);ctx.fill();
