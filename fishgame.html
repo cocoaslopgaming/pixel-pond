@@ -47,7 +47,7 @@ function fitCanvas(){
 }
 addEventListener('resize',fitCanvas);fitCanvas();
 // PWA: service worker for offline play (secure contexts only; silently skipped on LAN http)
-const PP_BUILD='v8';
+const PP_BUILD='v9';
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')){
   addEventListener('load',()=>{
     navigator.serviceWorker.register('sw.js?v='+PP_BUILD).catch(()=>{});
@@ -1135,15 +1135,17 @@ function ripple(x,y){particles.push({x,y,vx:0,vy:0,life:0.8,color:'ripple',size:
 // ---------- fishing ----------
 function nearWater(){
   const ctx0=Math.floor(P.x/TILE),cty0=Math.floor((P.y-4)/TILE);
+  const R=fpMode?2:1;
+  const fx=fpMode?Math.cos(fpAng):P.fx,fy=fpMode?Math.sin(fpAng):P.fy;
   let best=null,bestDot=-999;
-  for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+  for(let dy=-R;dy<=R;dy++)for(let dx=-R;dx<=R;dx++){
     const tx=ctx0+dx,ty=cty0+dy;
     if(tx<0||ty<0||tx>=TW||ty>=TH)continue;
     if(world[ty*TW+tx]!==T_WATER)continue;
     const wx=tx*TILE+8,wy=ty*TILE+8;
     const ddx=wx-P.x,ddy=wy-(P.y-4);
     const len=Math.hypot(ddx,ddy)||1;
-    const dot=(ddx/len)*P.fx+(ddy/len)*P.fy;
+    const dot=(ddx/len)*fx+(ddy/len)*fy;
     if(dot>bestDot){bestDot=dot;best={tx,ty,wx,wy,hab:waterBody[ty*TW+tx]};}
   }
   return bestDot>0.2?best:null;
@@ -1378,7 +1380,8 @@ function updatePlayer(dt){
     if(keys['KeyS']||keys['ArrowDown'])fwd--;
     if(keys['KeyA']||keys['ArrowLeft'])turn--;
     if(keys['KeyD']||keys['ArrowRight'])turn++;
-    fpAng+=turn*2.6*dt;
+    fpAng+=turn*3.0*dt;
+    if(P.moving)fpBob+=dt*6.5;
     P.moving=!!fwd;
     if(!P.moving)return;
     dx=Math.cos(fpAng)*fwd;dy=Math.sin(fpAng)*fwd;
@@ -1638,6 +1641,8 @@ function drawFireflies(now,camX,camY){
 // ---------- first-person renderer ----------
 let fpMode=true;
 let fpAng=Math.PI/2;
+let fpBob=0;
+let fpHorOff=0;
 let fpDirty=true;
 let fpImg=null;
 const FPC=document.createElement('canvas');FPC.width=OSW;FPC.height=OSH;
@@ -1648,41 +1653,43 @@ function projFP(wx,wy){
   const cs=Math.cos(fpAng),sn=Math.sin(fpAng);
   const dep=dx*cs+dy*sn, lat=-dx*sn+dy*cs;
   if(dep<0.4||dep>46)return null;
-  const F=OSH*0.9;
-  return {sx:OSW/2+(lat/dep)*F*0.5, sy:OSH*0.42+(2.2*F)/dep, dep:dep};
+  const F=OSH*1.3;
+  return {sx:OSW/2+(lat/dep)*F, sy:OSH*0.42+fpHorOff+(1.15*F)/dep, dep:dep};
 }
 function drawFP(now){
   if(fpDirty){refreshFpImg();fpDirty=false;}
   const vw=OSW, hor=Math.round(OSH*0.42);
+  fpHorOff=Math.sin(fpBob)*2.2+(P.moving?0:Math.sin(now/1100)*0.7);
+  const hor2=hor+Math.round(fpHorOff);
   const ph=phaseOf(S.t);
   const SKYC=[['#8ec9f0','#cfe9f8'],['#8ec9f0','#cfe9f8'],['#232c55','#3a3560'],['#f0a870','#f8dca8'],['#e8875a','#f8c9a0']][ph];
-  const sg=fpcCtx.createLinearGradient(0,0,0,hor);
+  const sg=fpcCtx.createLinearGradient(0,0,0,hor2);
   sg.addColorStop(0,SKYC[0]);sg.addColorStop(1,SKYC[1]);
-  fpcCtx.fillStyle=sg;fpcCtx.fillRect(0,0,vw,hor+1);
+  fpcCtx.fillStyle=sg;fpcCtx.fillRect(0,0,vw,hor2+1);
   const sunA=S.t*Math.PI*2-Math.PI/2;
-  const sunX=vw/2+Math.cos(sunA)*vw*0.4, sunY=hor*0.5-Math.sin(sunA)*hor*0.55;
+  const sunX=vw/2+Math.cos(sunA)*vw*0.4, sunY=hor2*0.5-Math.sin(sunA)*hor2*0.55;
   fpcCtx.fillStyle=ph===2?'#e8ecff':'#ffd23e';
-  fpcCtx.beginPath();fpcCtx.arc(sunX,Math.min(sunY,hor-10),7,0,Math.PI*2);fpcCtx.fill();
+  fpcCtx.beginPath();fpcCtx.arc(sunX,Math.min(sunY,hor2-10),7,0,Math.PI*2);fpcCtx.fill();
   fpcCtx.fillStyle='rgba(255,255,255,0.5)';
   for(let i=0;i<3;i++){
     const cx2=((now*0.006+i*170)%(vw+120))-60;
     fpcCtx.beginPath();fpcCtx.ellipse(cx2,16+i*13,34,7,0,0,Math.PI*2);fpcCtx.fill();
   }
   // ground: perspective-sample the 1px-per-tile map, fog-blend to horizon
-  const F=OSH*0.9, EYE=2.2;
-  const gRows=OSH-hor-1;
+  const F=OSH*1.3, EYE=1.15;
+  const gRows=OSH-hor2-1;
   const fdata=fpcCtx.createImageData(vw,gRows);
   const u32=new Uint32Array(fdata.data.buffer);
   const fr=parseInt(SKYC[1].slice(1,3),16),fg2=parseInt(SKYC[1].slice(3,5),16),fb=parseInt(SKYC[1].slice(5,7),16);
   const cs=Math.cos(fpAng),sn=Math.sin(fpAng);
   const rx=-sn,ry=cs;
-  for(let y=hor+1;y<OSH;y++){
-    const dy2=y-hor;
-    const dep=(EYE*F)/dy2/TILE;
+  for(let y=hor2+1;y<OSH;y++){
+    const dy2=y-hor2;
+    const dep=(EYE*F)/dy2;
     const fog=Math.min(1,dep/40);
-    const wpp=dep*TILE/(F*0.5);
+    const wpp=dep*TILE/F;
     const wcx=P.x+cs*dep*TILE, wcy=P.y+sn*dep*TILE;
-    const rowO=(y-hor-1)*vw;
+    const rowO=(y-hor2-1)*vw;
     for(let x=0;x<vw;x++){
       const lat=(x-vw/2)*wpp;
       const wx=wcx+rx*lat, wy=wcy+ry*lat;
@@ -1692,19 +1699,21 @@ function drawFP(now){
       else{
         const o=(ty*TW+tx)*4;
         r=fpImg[o];g=fpImg[o+1];b=fpImg[o+2];
-        const hv=((tx*73856093)^(ty*19349663))>>>0;
-        if(hv%7===0){r-=8;g-=8;b-=8;}
-        else if(hv%5===0){r+=6;g+=8;b+=4;}
+        if(dep<6){
+          const hv=((tx*73856093)^(ty*19349663))>>>0;
+          if(hv%7===0){r-=5;g-=5;b-=5;}
+          else if(hv%5===0){r+=4;g+=5;b+=3;}
+        }
         if(world[ty*TW+tx]===T_WATER){
-          const shim=Math.sin(now/260+tx*0.9+ty*1.3)*14;
-          b=Math.min(255,b+shim);g=Math.min(255,g+shim*0.4);
+          const shim=Math.sin(now/300+tx*0.35+ty*0.5)*7;
+          b=Math.min(255,b+shim);g=Math.min(255,g+shim*0.3);
         }
       }
       r+=(fr-r)*fog;g+=(fg2-g)*fog;b+=(fb-b)*fog;
       u32[rowO+x]=0xff000000|((b|0)<<16)|((g|0)<<8)|(r|0);
     }
   }
-  fpcCtx.putImageData(fdata,0,hor+1);
+  fpcCtx.putImageData(fdata,0,hor2+1);
   ctx.drawImage(FPC,0,0);
   // billboards: trees, builds, POIs, people — depth sorted
   const ents=[];
@@ -1716,21 +1725,22 @@ function drawFP(now){
     if(t===T_TREE||t===T_CHERRY){
       const h=((tx*73856093)^(ty*19349663))>>>0;
       b=ty<SNOW_Y?treePine:(h%7===0?(h%2?treeAutumn:treeAutumn2):treeGreens[h%2]);
+      hT=ty<SNOW_Y?2.8:2.4;
     }
-    else if(t===T_WALLW)b=tileWallW,hT=1.1;
-    else if(t===T_WALLS)b=tileWallS,hT=1.1;
-    else if(t===T_ROOF)b=tileRoof,hT=1.1;
+    else if(t===T_WALLW)b=tileWallW,hT=1.15;
+    else if(t===T_WALLS)b=tileWallS,hT=1.15;
+    else if(t===T_ROOF)b=tileRoof,hT=1.15;
     if(b){const p=projFP(tx*TILE+8,ty*TILE+8);if(p)ents.push({p:p,b:b,hT:hT});}
   }
   const addEnt=(wx,wy,b,hT)=>{const p=projFP(wx,wy);if(p)ents.push({p:p,b:b,hT:hT});};
-  addEnt(CABIN.tx*TILE+8,CABIN.ty*TILE+8,BILL.cabin,2.4);
-  addEnt(MSHOP.tx*TILE+8,MSHOP.ty*TILE+8,BILL.shop,2.0);
-  addEnt(S.boat.x,S.boat.y,BILL.boat,1.2);
-  for(const n of NPCS)addEnt(n.x,n.y,BILL.npcs[n.name]||BILL.person,1.4);
-  addEnt(MDoug.x,MDoug.y,BILL.mdoug,1.4);
+  addEnt(CABIN.tx*TILE+8,CABIN.ty*TILE+8,BILL.cabin,2.6);
+  addEnt(MSHOP.tx*TILE+8,MSHOP.ty*TILE+8,BILL.shop,2.2);
+  addEnt(S.boat.x,S.boat.y,BILL.boat,1.3);
+  for(const n of NPCS)addEnt(n.x,n.y,BILL.npcs[n.name]||BILL.person,1.7);
+  addEnt(MDoug.x,MDoug.y,BILL.mdoug,1.7);
   ents.sort((a,b)=>b.p.dep-a.p.dep);
   for(const e of ents){
-    const sh=(e.hT*F*EYE)/(e.p.dep*e.p.dep);
+    const sh=e.hT*F/e.p.dep;
     const sw=sh*(e.b.width/e.b.height);
     if(sw<1)continue;
     if(e.p.sx<-sw||e.p.sx>vw+sw)continue;
@@ -1740,6 +1750,28 @@ function drawFP(now){
     if(near<1){ctx.globalAlpha=near;}
     ctx.drawImage(e.b,Math.round(e.p.sx-sw/2),Math.round(e.p.sy-sh),Math.max(1,Math.round(sw)),Math.max(1,Math.round(sh)));
     if(near<1)ctx.globalAlpha=1;
+  }
+  // first-person rod, reel seat and line
+  const sway=Math.sin(now/900)*3+(P.moving?Math.sin(fpBob)*2:0);
+  const rx0=OSW*0.80+sway, ry0=OSH+8;
+  const tx0=OSW*0.60+sway*0.6, ty0=OSH*0.58+(P.moving?Math.sin(fpBob)*3:Math.sin(now/1200)*1.5);
+  ctx.strokeStyle='#6b4a2f';ctx.lineWidth=2;
+  ctx.beginPath();ctx.moveTo(rx0,ry0);ctx.quadraticCurveTo(OSW*0.74+sway,OSH*0.8,tx0,ty0);ctx.stroke();
+  ctx.strokeStyle='#8a6a43';ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(rx0-3,ry0-4);ctx.quadraticCurveTo(OSW*0.74+sway,OSH*0.8,tx0,ty0);ctx.stroke();
+  ctx.fillStyle='#2a2f52';ctx.beginPath();ctx.arc(rx0-7,ry0-16,4,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#c9ced8';ctx.beginPath();ctx.arc(rx0-7,ry0-16,1.5,0,Math.PI*2);ctx.fill();
+  if(fish.state==='cast'||fish.state==='wait'||fish.state==='bite'){
+    const p=projFP(fish.bx,fish.by);
+    if(p){
+      ctx.strokeStyle='rgba(240,244,255,0.75)';ctx.lineWidth=1;
+      ctx.beginPath();ctx.moveTo(tx0,ty0);
+      ctx.quadraticCurveTo((tx0+p.sx)/2,Math.min(ty0,p.sy)-14,p.sx,p.sy);ctx.stroke();
+    }
+  }else{
+    ctx.strokeStyle='rgba(240,244,255,0.5)';ctx.lineWidth=1;
+    ctx.beginPath();ctx.moveTo(tx0,ty0);ctx.lineTo(tx0-2,ty0+14);ctx.stroke();
+    ctx.fillStyle='#c9ced8';ctx.fillRect(tx0-3,ty0+14,2,3);
   }
   // bobber + bite marker in first person
   if(fish.state==='cast'||fish.state==='wait'||fish.state==='bite'){
