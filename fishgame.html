@@ -47,7 +47,7 @@ function fitCanvas(){
 }
 addEventListener('resize',fitCanvas);fitCanvas();
 // PWA: service worker for offline play (secure contexts only; silently skipped on LAN http)
-const PP_BUILD='v9';
+const PP_BUILD='v10';
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')){
   addEventListener('load',()=>{
     navigator.serviceWorker.register('sw.js?v='+PP_BUILD).catch(()=>{});
@@ -1376,10 +1376,13 @@ function updatePlayer(dt){
   if(keys['KeyD']||keys['ArrowRight'])dx+=1;
   if(fpMode&&!inside){
     let fwd=0,turn=0;
-    if(keys['KeyW']||keys['ArrowUp'])fwd++;
-    if(keys['KeyS']||keys['ArrowDown'])fwd--;
+    if(keys['KeyW'])fwd++;
+    if(keys['KeyS'])fwd--;
     if(keys['KeyA']||keys['ArrowLeft'])turn--;
     if(keys['KeyD']||keys['ArrowRight'])turn++;
+    if(keys['ArrowUp'])fpPitch+=240*dt;
+    if(keys['ArrowDown'])fpPitch-=240*dt;
+    fpPitch=clamp(fpPitch,-95,125);
     fpAng+=turn*3.0*dt;
     if(P.moving)fpBob+=dt*6.5;
     P.moving=!!fwd;
@@ -1643,6 +1646,7 @@ let fpMode=true;
 let fpAng=Math.PI/2;
 let fpBob=0;
 let fpHorOff=0;
+let fpPitch=0;
 let fpDirty=true;
 let fpImg=null;
 const FPC=document.createElement('canvas');FPC.width=OSW;FPC.height=OSH;
@@ -1654,13 +1658,13 @@ function projFP(wx,wy){
   const dep=dx*cs+dy*sn, lat=-dx*sn+dy*cs;
   if(dep<0.4||dep>46)return null;
   const F=OSH*1.3;
-  return {sx:OSW/2+(lat/dep)*F, sy:OSH*0.42+fpHorOff+(1.15*F)/dep, dep:dep};
+  return {sx:OSW/2+(lat/dep)*F, sy:OSH*0.42+fpHorOff+fpPitch+(1.15*F)/dep, dep:dep};
 }
 function drawFP(now){
   if(fpDirty){refreshFpImg();fpDirty=false;}
   const vw=OSW, hor=Math.round(OSH*0.42);
   fpHorOff=Math.sin(fpBob)*2.2+(P.moving?0:Math.sin(now/1100)*0.7);
-  const hor2=hor+Math.round(fpHorOff);
+  const hor2=hor+Math.round(fpHorOff+fpPitch);
   const ph=phaseOf(S.t);
   const SKYC=[['#8ec9f0','#cfe9f8'],['#8ec9f0','#cfe9f8'],['#232c55','#3a3560'],['#f0a870','#f8dca8'],['#e8875a','#f8c9a0']][ph];
   const sg=fpcCtx.createLinearGradient(0,0,0,hor2);
@@ -1673,7 +1677,7 @@ function drawFP(now){
   fpcCtx.fillStyle='rgba(255,255,255,0.5)';
   for(let i=0;i<3;i++){
     const cx2=((now*0.006+i*170)%(vw+120))-60;
-    fpcCtx.beginPath();fpcCtx.ellipse(cx2,16+i*13,34,7,0,0,Math.PI*2);fpcCtx.fill();
+    fpcCtx.beginPath();fpcCtx.ellipse(cx2,Math.max(10,hor2*0.28)+i*12,34,7,0,0,Math.PI*2);fpcCtx.fill();
   }
   // ground: perspective-sample the 1px-per-tile map, fog-blend to horizon
   const F=OSH*1.3, EYE=1.15;
@@ -2175,6 +2179,15 @@ function statBarRow(x,y,label,norm){
 
 // ---------- HUD ----------
 function drawHUD(now){
+  // bite prompt: big pulsing call-to-action while the fish is on
+  if(fish.state==='bite'){
+    const pu=0.75+0.25*Math.sin(now/80);
+    const msg=IS_TOUCH?'FISH ON! TAP TO REEL!':'FISH ON! PRESS SPACE TO REEL!';
+    drawTextC(msg,VW/2+1,VH*0.30+1,'#10121f',2);
+    ctx.globalAlpha=pu;
+    drawTextC(msg,VW/2,VH*0.30,'#ffd23e',2);
+    ctx.globalAlpha=1;
+  }
   // top-left: coins + rod + xp
   ctx.fillStyle='rgba(10,12,26,0.7)';ctx.fillRect(4,4,150,56);
   coinIcon(9,9);
@@ -3900,7 +3913,7 @@ canvas.addEventListener('mousemove',e=>{
 
 // ---------- touch controls (iPhone-ready) ----------
 const IS_TOUCH=('ontouchstart' in window)||navigator.maxTouchPoints>0||location.search.indexOf('touch')>=0;
-let stickId=null,actionId=null,stickBase={x:0,y:0},stickVec={x:0,y:0};
+let stickId=null,actionId=null,stickBase={x:0,y:0},stickVec={x:0,y:0},pitchId=null,pitchLastY=0;
 const TOUCH_BTNS=[
   // right column: panels, toggles, actions
   {code:'KeyI',x:456,y:56,w:20,h:16,l:'I'},
@@ -3957,22 +3970,25 @@ canvas.addEventListener('touchstart',e=>{
       mouse.down=true;actionId=t.identifier;continue;
     }
     if(p.x<VW*0.55&&stickId===null){stickId=t.identifier;stickBase=p;setStick(0,0);}
+    else if(p.x>VW*0.55&&pitchId===null){pitchId=t.identifier;pitchLastY=p.y;}
   }
 },{passive:false});
 canvas.addEventListener('touchmove',e=>{
   e.preventDefault();
   for(const t of e.changedTouches){
     if(t.identifier===stickId){const p=touchXY(t);setStick(p.x-stickBase.x,p.y-stickBase.y);}
+    if(t.identifier===pitchId){const p=touchXY(t);fpPitch=clamp(fpPitch+(pitchLastY-p.y)*0.5,-95,125);pitchLastY=p.y;}
   }
 },{passive:false});
 canvas.addEventListener('touchend',e=>{
   e.preventDefault();
   for(const t of e.changedTouches){
     if(t.identifier===stickId){stickId=null;stickVec={x:0,y:0};setStick(0,0);}
+    if(t.identifier===pitchId){pitchId=null;}
     if(t.identifier===actionId){actionId=null;mouse.down=false;window.dispatchEvent(new KeyboardEvent('keyup',{code:'Space'}));}
   }
 },{passive:false});
-canvas.addEventListener('touchcancel',()=>{stickId=null;stickVec={x:0,y:0};setStick(0,0);actionId=null;mouse.down=false;},{passive:false});
+canvas.addEventListener('touchcancel',()=>{stickId=null;stickVec={x:0,y:0};setStick(0,0);actionId=null;mouse.down=false;pitchId=null;},{passive:false});
 function drawTouchUI(now){
   if(stickId!==null){
     ctx.fillStyle='rgba(255,255,255,0.10)';ctx.beginPath();ctx.arc(stickBase.x,stickBase.y,34,0,Math.PI*2);ctx.fill();
