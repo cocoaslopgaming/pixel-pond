@@ -47,7 +47,7 @@ function fitCanvas(){
 }
 addEventListener('resize',fitCanvas);fitCanvas();
 // PWA: service worker for offline play (secure contexts only; silently skipped on LAN http)
-const PP_BUILD='v13';
+const PP_BUILD='v14';
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')){
   addEventListener('load',()=>{
     navigator.serviceWorker.register('sw.js?v='+PP_BUILD).catch(()=>{});
@@ -1300,6 +1300,7 @@ function updateFishing(dt){
         fish.biteTimer=bt;
         sfx('splash');ripple(fish.bx,fish.by);
         fpRip.push({x:fish.bx,y:fish.by,age:0});
+        for(let i=0;i<10;i++)fpDrop.push({x:fish.bx,y:fish.by,z:0.05,vx:(Math.random()-0.5)*1.4,vy:(Math.random()-0.5)*1.4,vz:1+Math.random()*1.2,c:Math.random()<0.5?'#ffffff':'#bfe3ff'});
         burst(fish.bx,fish.by,8,['#bfe3ff','#ffffff','#7fb2ff'],30,40);
       }
       break;
@@ -1385,8 +1386,8 @@ function updatePlayer(dt){
     if(keys['KeyS'])fwd--;
     if(keys['KeyA']||keys['ArrowLeft'])turn--;
     if(keys['KeyD']||keys['ArrowRight'])turn++;
-    if(keys['ArrowUp'])fpPitch+=240*dt;
-    if(keys['ArrowDown'])fpPitch-=240*dt;
+    if(keys['ArrowUp'])fpPitch-=2.2*dt;
+    if(keys['ArrowDown'])fpPitch+=2.2*dt;
     fpPitch=clamp(fpPitch,-FPMAX,FPMAX);
     fpAng+=turn*3.0*dt;
     if(P.moving)fpBob+=dt*6.5;
@@ -1652,8 +1653,10 @@ let fpAng=Math.PI/2;
 let fpBob=0;
 let fpHorOff=0;
 let fpPitch=0;
-const FPMAX=OSH*1.2;
+const FPMAX=1.45;
+let fpYHor=OSH*0.42;
 const fpRip=[];
+const fpDrop=[];
 let fpDirty=true;
 let fpImg=null;
 const FPC=document.createElement('canvas');FPC.width=OSW;FPC.height=OSH;
@@ -1665,13 +1668,14 @@ function projFP(wx,wy){
   const dep=dx*cs+dy*sn, lat=-dx*sn+dy*cs;
   if(dep<0.4||dep>46)return null;
   const F=OSH*1.3;
-  return {sx:OSW/2+(lat/dep)*F, sy:OSH*0.42+fpHorOff+fpPitch+(1.15*F)/dep, dep:dep};
+  return {sx:OSW/2+(lat/dep)*F, sy:fpYHor+fpHorOff+(1.15*F)/dep, dep:dep};
 }
 function drawFP(now){
   if(fpDirty){refreshFpImg();fpDirty=false;}
   const vw=OSW, hor=Math.round(OSH*0.42);
   fpHorOff=Math.sin(fpBob)*2.2+(P.moving?0:Math.sin(now/1100)*0.7);
-  const hor2=hor+Math.round(fpHorOff+fpPitch);
+  fpYHor=OSH*0.42-Math.tan(fpPitch)*(OSH*1.3);
+  const hor2=Math.round(fpYHor+fpHorOff);
   const ph=phaseOf(S.t);
   const SKYC=[['#8ec9f0','#cfe9f8'],['#8ec9f0','#cfe9f8'],['#232c55','#3a3560'],['#f0a870','#f8dca8'],['#e8875a','#f8c9a0']][ph];
   const sg=fpcCtx.createLinearGradient(0,0,0,hor2);
@@ -1720,8 +1724,22 @@ function drawFP(now){
           const gr=(hv2%9)-4;r+=gr;g+=gr;b+=gr;
         }
         if(world[ty*TW+tx]===T_WATER){
-          const shim=Math.sin(now/300+tx*0.35+ty*0.5)*7;
-          b=Math.min(255,b+shim);g=Math.min(255,g+shim*0.3);
+          const shim=Math.sin(now/300+tx*0.35+ty*0.5)*4
+                   +Math.sin(wy*0.55+now/260+Math.sin(wx*0.12)*1.6)*6;
+          b=Math.min(255,b+shim);g=Math.min(255,g+shim*0.35);
+          if(dep<20&&tx>0&&tx<TW-1&&ty>0&&ty<TH-1){
+            const wi=ty*TW+tx;
+            if(world[wi-1]!==T_WATER||world[wi+1]!==T_WATER||world[wi-TW]!==T_WATER||world[wi+TW]!==T_WATER){
+              const fo=(0.55+0.25*Math.sin(now/180+tx*1.7+ty*2.3))*0.5;
+              r+=(235-r)*fo;g+=(240-g)*fo;b+=(245-b)*fo;
+            }
+          }
+        }else if(dep<20&&tx>0&&tx<TW-1&&ty>0&&ty<TH-1){
+          const wi=ty*TW+tx;
+          if(world[wi-1]===T_TREE||world[wi+1]===T_TREE||world[wi-TW]===T_TREE||world[wi+TW]===T_TREE||
+             world[wi-1]===T_CHERRY||world[wi+1]===T_CHERRY||world[wi-TW]===T_CHERRY||world[wi+TW]===T_CHERRY){
+            r*=0.86;g*=0.86;b*=0.86;
+          }
         }
       }
       r+=(fr-r)*fog;g+=(fg2-g)*fog;b+=(fb-b)*fog;
@@ -1766,24 +1784,27 @@ function drawFP(now){
     ctx.drawImage(e.b,Math.round(e.p.sx-sw/2),Math.round(e.p.sy-sh),Math.max(1,Math.round(sw)),Math.max(1,Math.round(sh)));
     if(near<1)ctx.globalAlpha=1;
   }
-  // water ripples & splashes (first person)
-  if(fish.state==='wait'&&Math.random()<0.06)fpRip.push({x:fish.bx,y:fish.by,age:0});
-  if(fpRip.length<24&&Math.random()<0.12){
-    for(let tries=0;tries<4;tries++){
-      const rx2=P.x+(Math.random()*2-1)*14*TILE, ry2=P.y+(Math.random()*2-1)*14*TILE;
-      const rtx=rx2/TILE|0, rty=ry2/TILE|0;
-      if(rtx>=0&&rty>=0&&rtx<TW&&rty<TH&&world[rty*TW+rtx]===T_WATER){fpRip.push({x:rx2,y:ry2,age:0});break;}
-    }
-  }
+  // water ripples & splash droplets (first person)
   for(let i=fpRip.length-1;i>=0;i--){
     const rp=fpRip[i];rp.age+=0.016;
-    if(rp.age>1.3){fpRip.splice(i,1);continue;}
+    if(rp.age>0.9){fpRip.splice(i,1);continue;}
     const p=projFP(rp.x,rp.y);
     if(!p)continue;
-    const rx2=(0.4+rp.age*1.6)*F/p.dep;
-    const al=Math.max(0,1-rp.age/1.3)*0.5;
+    const rx2=(0.3+rp.age*1.1)*F/p.dep;
+    const al=Math.max(0,1-rp.age/0.9)*0.22;
     ctx.strokeStyle='rgba(240,248,255,'+al.toFixed(2)+')';ctx.lineWidth=1;
     ctx.beginPath();ctx.ellipse(p.sx,p.sy,rx2,rx2*0.35,0,0,Math.PI*2);ctx.stroke();
+  }
+  for(let i=fpDrop.length-1;i>=0;i--){
+    const d=fpDrop[i];
+    d.vz-=3.2*0.016;d.z+=d.vz*0.016;d.x+=d.vx*8*0.016;d.y+=d.vy*8*0.016;
+    if(d.z<0){fpDrop.splice(i,1);continue;}
+    const p=projFP(d.x,d.y);
+    if(!p)continue;
+    const py=p.sy-d.z*F/p.dep;
+    const ds=Math.max(1,Math.round(F/p.dep*0.03));
+    ctx.fillStyle=d.c;
+    ctx.fillRect(Math.round(p.sx),Math.round(py),ds,ds);
   }
   // first-person rod, reel seat and line (whips on cast, bends under load)
   const sway=Math.sin(now/900)*3+(P.moving?Math.sin(fpBob)*2:0);
@@ -4020,7 +4041,7 @@ canvas.addEventListener('touchmove',e=>{
   e.preventDefault();
   for(const t of e.changedTouches){
     if(t.identifier===stickId){const p=touchXY(t);setStick(p.x-stickBase.x,p.y-stickBase.y);}
-    if(t.identifier===pitchId){const p=touchXY(t);fpPitch=clamp(fpPitch+(pitchLastY-p.y)*0.5,-FPMAX,FPMAX);fpAng+=(p.x-pitchLastX)*0.006;pitchLastY=p.y;pitchLastX=p.x;}
+    if(t.identifier===pitchId){const p=touchXY(t);fpPitch=clamp(fpPitch+(p.y-pitchLastY)*0.008,-FPMAX,FPMAX);fpAng+=(p.x-pitchLastX)*0.006;pitchLastY=p.y;pitchLastX=p.x;}
   }
 },{passive:false});
 canvas.addEventListener('touchend',e=>{
@@ -4039,7 +4060,7 @@ canvas.addEventListener('mousemove',e=>{
   const dy=e.clientY-lastMouseY,dx=e.clientX-lastMouseX;
   lastMouseY=e.clientY;lastMouseX=e.clientX;
   if(!fpMode||inside||ui!==null||screen!=='play')return;
-  fpPitch=clamp(fpPitch-dy*0.35,-FPMAX,FPMAX);
+  fpPitch=clamp(fpPitch+dy*0.004,-FPMAX,FPMAX);
   fpAng+=dx*0.0035;
 });
 function drawTouchUI(now){
