@@ -47,7 +47,7 @@ function fitCanvas(){
 }
 addEventListener('resize',fitCanvas);fitCanvas();
 // PWA: service worker for offline play (secure contexts only; silently skipped on LAN http)
-const PP_BUILD='v11';
+const PP_BUILD='v12';
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')){
   addEventListener('load',()=>{
     navigator.serviceWorker.register('sw.js?v='+PP_BUILD).catch(()=>{});
@@ -3913,7 +3913,7 @@ canvas.addEventListener('mousemove',e=>{
 
 // ---------- touch controls (iPhone-ready) ----------
 const IS_TOUCH=('ontouchstart' in window)||navigator.maxTouchPoints>0||location.search.indexOf('touch')>=0;
-let stickId=null,actionId=null,stickBase={x:0,y:0},stickVec={x:0,y:0},pitchId=null,pitchLastY=0;
+let stickId=null,actionId=null,stickBase={x:0,y:0},stickVec={x:0,y:0},pitchId=null,pitchLastY=0,pitchLastX=0;
 const TOUCH_BTNS=[
   // right column: panels, toggles, actions
   {code:'KeyI',x:456,y:56,w:20,h:16,l:'I'},
@@ -3970,14 +3970,14 @@ canvas.addEventListener('touchstart',e=>{
       mouse.down=true;actionId=t.identifier;continue;
     }
     if(p.x<VW*0.55&&stickId===null){stickId=t.identifier;stickBase=p;setStick(0,0);}
-    else if(p.x>VW*0.55&&pitchId===null){pitchId=t.identifier;pitchLastY=p.y;}
+    else if(p.x>VW*0.55&&pitchId===null){pitchId=t.identifier;pitchLastY=p.y;pitchLastX=p.x;}
   }
 },{passive:false});
 canvas.addEventListener('touchmove',e=>{
   e.preventDefault();
   for(const t of e.changedTouches){
     if(t.identifier===stickId){const p=touchXY(t);setStick(p.x-stickBase.x,p.y-stickBase.y);}
-    if(t.identifier===pitchId){const p=touchXY(t);fpPitch=clamp(fpPitch+(pitchLastY-p.y)*0.5,-95,125);pitchLastY=p.y;}
+    if(t.identifier===pitchId){const p=touchXY(t);fpPitch=clamp(fpPitch+(pitchLastY-p.y)*0.5,-95,125);fpAng+=(p.x-pitchLastX)*0.006;pitchLastY=p.y;pitchLastX=p.x;}
   }
 },{passive:false});
 canvas.addEventListener('touchend',e=>{
@@ -3989,13 +3989,15 @@ canvas.addEventListener('touchend',e=>{
   }
 },{passive:false});
 canvas.addEventListener('touchcancel',()=>{stickId=null;stickVec={x:0,y:0};setStick(0,0);actionId=null;mouse.down=false;pitchId=null;},{passive:false});
-// mouse look: vertical mouse movement pitches the first-person camera
-let lastMouseY=null;
+// mouse look: mouse movement aims the first-person camera (x=yaw, y=pitch)
+let lastMouseY=null,lastMouseX=null;
 canvas.addEventListener('mousemove',e=>{
-  if(lastMouseY===null){lastMouseY=e.clientY;return;}
-  const dy=e.clientY-lastMouseY;lastMouseY=e.clientY;
+  if(lastMouseY===null){lastMouseY=e.clientY;lastMouseX=e.clientX;return;}
+  const dy=e.clientY-lastMouseY,dx=e.clientX-lastMouseX;
+  lastMouseY=e.clientY;lastMouseX=e.clientX;
   if(!fpMode||inside||ui!==null||screen!=='play')return;
   fpPitch=clamp(fpPitch-dy*0.35,-95,125);
+  fpAng+=dx*0.0035;
 });
 function drawTouchUI(now){
   if(stickId!==null){
