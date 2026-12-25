@@ -47,7 +47,7 @@ function fitCanvas(){
 }
 addEventListener('resize',fitCanvas);fitCanvas();
 // PWA: service worker for offline play (secure contexts only; silently skipped on LAN http)
-const PP_BUILD='v12';
+const PP_BUILD='v13';
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')){
   addEventListener('load',()=>{
     navigator.serviceWorker.register('sw.js?v='+PP_BUILD).catch(()=>{});
@@ -716,6 +716,10 @@ function biomeAt(px,py){
     }
     if(clash)world[y*TW+x]=T_TREE;
   }
+  // thin the forest: open glades read better, especially in first person
+  for(let y=0;y<TH;y++)for(let x=0;x<TW;x++){
+    if(world[y*TW+x]===T_TREE&&R()<0.4)world[y*TW+x]=(y<SNOW_Y?T_SNOW:T_GRASS);
+  }
   // keep decor out of canopy shadow: a flower/rock under (or above) a tree's
   // overhang reads as a stray pixel sliver next to the trunk - clear it back
   for(let y=1;y<TH-1;y++)for(let x=0;x<TW;x++){
@@ -1090,7 +1094,7 @@ function loadGame(){
     if(!d||d.v!==1)return false;
     S=defaultState();
     S.coins=d.coins||0;S.xp=d.xp||0;S.rod=d.rod||0;S.t=d.t||0.32;S.elapsed=d.elapsed||0;
-    S.wea=d.wea||0;S.weaTimer=d.weaTimer||50;
+    S.wea=d.wea||0;S.weaTimer=d.weaTimer||140;
     S.inv=d.inv||{};S.dex=d.dex||{};S.baits=d.baits||{};S.gear=d.gear||{};S.bait=(d.bait===undefined?-1:d.bait);
     S.musicVol=(d.musicVol===undefined?0.7:d.musicVol);S.sfxVol=(d.sfxVol===undefined?0.8:d.sfxVol);
     S.quests=(d.quests&&d.quests.length===3)?d.quests:[genQuest(),genQuest(),genQuest()];
@@ -1295,6 +1299,7 @@ function updateFishing(dt){
         if(baitB&&baitB.bite)bt*=baitB.bite;
         fish.biteTimer=bt;
         sfx('splash');ripple(fish.bx,fish.by);
+        fpRip.push({x:fish.bx,y:fish.by,age:0});
         burst(fish.bx,fish.by,8,['#bfe3ff','#ffffff','#7fb2ff'],30,40);
       }
       break;
@@ -1382,7 +1387,7 @@ function updatePlayer(dt){
     if(keys['KeyD']||keys['ArrowRight'])turn++;
     if(keys['ArrowUp'])fpPitch+=240*dt;
     if(keys['ArrowDown'])fpPitch-=240*dt;
-    fpPitch=clamp(fpPitch,-95,125);
+    fpPitch=clamp(fpPitch,-FPMAX,FPMAX);
     fpAng+=turn*3.0*dt;
     if(P.moving)fpBob+=dt*6.5;
     P.moving=!!fwd;
@@ -1584,8 +1589,8 @@ function updateShadows(dt){
 function updateWeather(dt){
   S.weaTimer-=dt;
   if(S.weaTimer<=0){
-    if(S.wea===0){if(Math.random()<0.3){S.wea=1;S.weaTimer=30+Math.random()*40;toast('IT STARTED TO RAIN...');}else S.weaTimer=20+Math.random()*30;}
-    else{S.wea=0;S.weaTimer=40+Math.random()*60;toast('THE RAIN LET UP.');}
+    if(S.wea===0){if(Math.random()<0.07){S.wea=1;S.weaTimer=20+Math.random()*25;toast('IT STARTED TO RAIN...');}else S.weaTimer=70+Math.random()*70;}
+    else{S.wea=0;S.weaTimer=80+Math.random()*80;toast('THE RAIN LET UP.');}
   }
   if(S.wea===1){
     for(const d of rainDrops){d.y+=d.s*dt;d.x+=30*dt;if(d.y>OSH){d.y=-4;d.x=Math.random()*OSW;}}
@@ -1647,6 +1652,8 @@ let fpAng=Math.PI/2;
 let fpBob=0;
 let fpHorOff=0;
 let fpPitch=0;
+const FPMAX=OSH*1.2;
+const fpRip=[];
 let fpDirty=true;
 let fpImg=null;
 const FPC=document.createElement('canvas');FPC.width=OSW;FPC.height=OSH;
@@ -1708,6 +1715,10 @@ function drawFP(now){
           if(hv%7===0){r-=5;g-=5;b-=5;}
           else if(hv%5===0){r+=4;g+=5;b+=3;}
         }
+        if(dep<24){
+          const hv2=(((wx>>2)*19349663)^((wy>>2)*83492791))>>>0;
+          const gr=(hv2%9)-4;r+=gr;g+=gr;b+=gr;
+        }
         if(world[ty*TW+tx]===T_WATER){
           const shim=Math.sin(now/300+tx*0.35+ty*0.5)*7;
           b=Math.min(255,b+shim);g=Math.min(255,g+shim*0.3);
@@ -1755,17 +1766,49 @@ function drawFP(now){
     ctx.drawImage(e.b,Math.round(e.p.sx-sw/2),Math.round(e.p.sy-sh),Math.max(1,Math.round(sw)),Math.max(1,Math.round(sh)));
     if(near<1)ctx.globalAlpha=1;
   }
-  // first-person rod, reel seat and line
+  // water ripples & splashes (first person)
+  if(fish.state==='wait'&&Math.random()<0.06)fpRip.push({x:fish.bx,y:fish.by,age:0});
+  if(fpRip.length<24&&Math.random()<0.12){
+    for(let tries=0;tries<4;tries++){
+      const rx2=P.x+(Math.random()*2-1)*14*TILE, ry2=P.y+(Math.random()*2-1)*14*TILE;
+      const rtx=rx2/TILE|0, rty=ry2/TILE|0;
+      if(rtx>=0&&rty>=0&&rtx<TW&&rty<TH&&world[rty*TW+rtx]===T_WATER){fpRip.push({x:rx2,y:ry2,age:0});break;}
+    }
+  }
+  for(let i=fpRip.length-1;i>=0;i--){
+    const rp=fpRip[i];rp.age+=0.016;
+    if(rp.age>1.3){fpRip.splice(i,1);continue;}
+    const p=projFP(rp.x,rp.y);
+    if(!p)continue;
+    const rx2=(0.4+rp.age*1.6)*F/p.dep;
+    const al=Math.max(0,1-rp.age/1.3)*0.5;
+    ctx.strokeStyle='rgba(240,248,255,'+al.toFixed(2)+')';ctx.lineWidth=1;
+    ctx.beginPath();ctx.ellipse(p.sx,p.sy,rx2,rx2*0.35,0,0,Math.PI*2);ctx.stroke();
+  }
+  // first-person rod, reel seat and line (whips on cast, bends under load)
   const sway=Math.sin(now/900)*3+(P.moving?Math.sin(fpBob)*2:0);
   const rx0=OSW*0.80+sway, ry0=OSH+8;
-  const tx0=OSW*0.60+sway*0.6, ty0=OSH*0.58+(P.moving?Math.sin(fpBob)*3:Math.sin(now/1200)*1.5);
+  let tx0=OSW*0.60+sway*0.6, ty0=OSH*0.58+(P.moving?Math.sin(fpBob)*3:Math.sin(now/1200)*1.5);
+  if(fish.state==='cast'){
+    const wp=Math.sin(clamp(fish.t,0,1)*Math.PI);
+    tx0-=wp*26;ty0-=wp*30;
+  }
+  let rcx=OSW*0.74+sway, rcy=OSH*0.8;
+  if(fish.state==='reel'){
+    const pb=projFP(fish.bx,fish.by);
+    if(pb){
+      rcx+=(pb.sx-rcx)*0.22+Math.sin(now/45)*3*fish.s;
+      rcy+=(pb.sy-rcy)*0.15+Math.cos(now/50)*2*fish.s;
+    }
+  }
   ctx.strokeStyle='#6b4a2f';ctx.lineWidth=2;
-  ctx.beginPath();ctx.moveTo(rx0,ry0);ctx.quadraticCurveTo(OSW*0.74+sway,OSH*0.8,tx0,ty0);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(rx0,ry0);ctx.quadraticCurveTo(rcx,rcy,tx0,ty0);ctx.stroke();
   ctx.strokeStyle='#8a6a43';ctx.lineWidth=1;
-  ctx.beginPath();ctx.moveTo(rx0-3,ry0-4);ctx.quadraticCurveTo(OSW*0.74+sway,OSH*0.8,tx0,ty0);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(rx0-3,ry0-4);ctx.quadraticCurveTo(rcx,rcy,tx0,ty0);ctx.stroke();
   ctx.fillStyle='#2a2f52';ctx.beginPath();ctx.arc(rx0-7,ry0-16,4,0,Math.PI*2);ctx.fill();
-  ctx.fillStyle='#c9ced8';ctx.beginPath();ctx.arc(rx0-7,ry0-16,1.5,0,Math.PI*2);ctx.fill();
-  if(fish.state==='cast'||fish.state==='wait'||fish.state==='bite'){
+  const ha=(fish.state==='reel')?now*0.02:now*0.002;
+  ctx.fillStyle='#c9ced8';ctx.beginPath();ctx.arc(rx0-7+Math.cos(ha)*3,ry0-16+Math.sin(ha)*3,1.5,0,Math.PI*2);ctx.fill();
+  if(fish.state==='cast'||fish.state==='wait'||fish.state==='bite'||fish.state==='reel'){
     const p=projFP(fish.bx,fish.by);
     if(p){
       ctx.strokeStyle='rgba(240,244,255,0.75)';ctx.lineWidth=1;
@@ -2874,7 +2917,7 @@ function sleepNight(){
   const old=dayNum();
   S.elapsed=old*DAY_LEN+0.3*DAY_LEN;
   S.t=0.3;
-  S.wea=0;S.weaTimer=40+Math.random()*60;
+  S.wea=0;S.weaTimer=80+Math.random()*80;
   S.rested=true;
   toast('YOU SLEEP... DAY '+(old+1)+' DAWNS!');
   sfx('save');saveGame(true);
@@ -3977,7 +4020,7 @@ canvas.addEventListener('touchmove',e=>{
   e.preventDefault();
   for(const t of e.changedTouches){
     if(t.identifier===stickId){const p=touchXY(t);setStick(p.x-stickBase.x,p.y-stickBase.y);}
-    if(t.identifier===pitchId){const p=touchXY(t);fpPitch=clamp(fpPitch+(pitchLastY-p.y)*0.5,-95,125);fpAng+=(p.x-pitchLastX)*0.006;pitchLastY=p.y;pitchLastX=p.x;}
+    if(t.identifier===pitchId){const p=touchXY(t);fpPitch=clamp(fpPitch+(pitchLastY-p.y)*0.5,-FPMAX,FPMAX);fpAng+=(p.x-pitchLastX)*0.006;pitchLastY=p.y;pitchLastX=p.x;}
   }
 },{passive:false});
 canvas.addEventListener('touchend',e=>{
@@ -3996,7 +4039,7 @@ canvas.addEventListener('mousemove',e=>{
   const dy=e.clientY-lastMouseY,dx=e.clientX-lastMouseX;
   lastMouseY=e.clientY;lastMouseX=e.clientX;
   if(!fpMode||inside||ui!==null||screen!=='play')return;
-  fpPitch=clamp(fpPitch-dy*0.35,-95,125);
+  fpPitch=clamp(fpPitch-dy*0.35,-FPMAX,FPMAX);
   fpAng+=dx*0.0035;
 });
 function drawTouchUI(now){
